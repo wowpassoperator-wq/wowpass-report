@@ -512,9 +512,12 @@ function pcMulti(base){ const key=rows.length+"|"+Object.keys(pcs).length+"|"+MY
     const add=x=>{ const q=pcParts(x); if(q.hasL) _pcMultiSet.add(q.base); };
     MYPCS.forEach(add); Object.keys(pcs).forEach(add); rows.forEach(r=>add(r.pc_id)); }
   return _pcMultiSet.has(base); }
+// 11/28 저녁 주인님 "지금 라인이 하나여서 그런지 모니터링 어드민에서 어떤 라인 주문인지 잘 모르겠네. 식별이 안 돼." → 라인이 하나여도 늘 '· 라인 N' 을 붙인다.
+//   그 라인 배민 닉네임은 허브 pcs 줄에 nick 이 실려 있으면 괄호로('와우패스 PC 1번 · 라인 1(몽주니)') — 아직 안 실리면 라인까지만.
 function pcLabel(id){ const t=String(id??"").trim(); if(!t||t==="?") return "?"; const q=pcParts(t);
   const name=Object.prototype.hasOwnProperty.call(PC_NAMES,q.base)? PC_NAMES[q.base] : q.base;
-  return (q.hasL||pcMulti(q.base))? `${name} · 라인 ${q.line}` : name; }
+  const nick=String(((pcs||{})[t]||{}).nick||"").trim();
+  return `${name} · 라인 ${q.line}`+(nick? `(${nick})` : ""); }
 function filtered(){const pc=$("#pcFilter").value;return rows.filter(r=>!pc||pcOf(r)===pc)}
 // 같은 어드민 주문이 여러 번 시도됐으면 최신 한 건만 (rows 는 시도시각 내림차순으로 정렬돼 있음)
 function latestPerOrder(list){ const seen=new Set(), out=[]; for(const r of list){ if(seen.has(r.order_id)) continue; seen.add(r.order_id); out.push(r);} return out }
@@ -575,11 +578,11 @@ function liveTab(){
   const wonCell=r=>{ if(!hasWon) return ""; const rv=r.received_won, pv=r.pay_won; const diff=(rv!=null&&pv!=null)?pv-rv:null;
     const unknown=(pv==null && !r.manual && r.paid_at)?`<div class="small muted">배민 모름</div>`:"";
     return `<td class="nw"><b>${won(rv)}</b>${pv!=null?`<div class="small muted">배민 ${won(pv)}${diff?` <span style="color:${diff>0?"var(--bad)":"var(--ok)"}">(${diff>0?"+":""}${diff.toLocaleString("ko-KR")})</span>`:""}</div>`:unknown}</td>`; };
-  html+=`<div class="card" style="overflow-x:auto"><table class="wide"><tr><th>와우패스</th><th>브랜드 · 매장</th><th>숙소</th><th>메뉴</th>${hasWon?`<th title="와우패스에서 받은 금액 · 아래 줄은 배민 주문서 결제금액(상품권), 괄호는 차이">와우패스 결제</th>`:""}<th>배민 주문번호</th><th>시작</th><th>결제</th><th>어드민 매핑</th><th>배달 중</th><th>배달 완료</th><th>사진</th><th>상태</th></tr>`;
+  html+=`<div class="card" style="overflow-x:auto"><table class="wide"><tr><th>와우패스</th><th title="이 주문을 넣은 PC 와 라인(배민 계정)">PC · 라인</th><th>브랜드 · 매장</th><th>숙소</th><th>메뉴</th>${hasWon?`<th title="와우패스에서 받은 금액 · 아래 줄은 배민 주문서 결제금액(상품권), 괄호는 차이">와우패스 결제</th>`:""}<th>배민 주문번호</th><th>시작</th><th>결제</th><th>어드민 매핑</th><th>배달 중</th><th>배달 완료</th><th>사진</th><th>상태</th></tr>`;
   for(const r of rows){
     // 수기 주문(manual)은 발송기가 결제액을 비워 보낸다(정산 장부에 적히기 전엔 실제 결제액을 모른다) → 비고 '선물함 OCR 필요'(2026-10-16 D2, 47807·47809)
     const st=r.state||""; const note=[r.manual?("담당자 직접 주문"+(r.pay_won==null&&(r.mapped_at||r.paid_at)?" · 선물함 OCR 필요":"")):"", r.stop_reason||"", r.photo_note||""].filter(Boolean).join(" · ");
-    html+=`<tr><td class="nw"><b>${esc(r.order_id)}</b></td><td>${esc(r.brand||"")}${r.store?` · <b>${esc(r.store)}</b>`:""}</td><td class="small">${esc(r.hotel||"")}</td><td class="small">${esc(r.menu||"")}</td>${wonCell(r)}<td class="nw small">${esc(r.baemin_no||"")}</td>
+    html+=`<tr><td class="nw"><b>${esc(r.order_id)}</b></td><td class="nw small">${esc(pcLabel(r.pc_id))}</td><td>${esc(r.brand||"")}${r.store?` · <b>${esc(r.store)}</b>`:""}</td><td class="small">${esc(r.hotel||"")}</td><td class="small">${esc(r.menu||"")}</td>${wonCell(r)}<td class="nw small">${esc(r.baemin_no||"")}</td>
       <td class="nw">${hms(r.started_at)||"—"}</td><td class="nw">${hms(r.paid_at)||"—"}${gap(r.started_at,r.paid_at)}</td><td class="nw">${hms(r.mapped_at)||"—"}${gap(r.paid_at,r.mapped_at)}</td><td class="nw">${hms(r.moved_at)||"—"}</td><td class="nw">${hms(r.done_at)||"—"}${gap(r.paid_at,r.done_at)}</td><td class="nw">${hms(r.photo_at)||"—"}${gap(r.done_at,r.photo_at)}</td>
       <td class="nw"><b style="color:${LIVE_COLOR[st]||"inherit"}">${esc(st)}</b>${note?`<div class="small muted" style="max-width:260px;white-space:normal">${esc(note)}</div>`:""}</td></tr>`;
   }
