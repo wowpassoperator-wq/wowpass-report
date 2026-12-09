@@ -503,7 +503,7 @@ function isoDaysAgo(n){ const d=new Date(); d.setDate(d.getDate()-n); return d.t
 function pcOf(r){return (r.pc_id||"").trim()||"?"}
 // 11/28 주인님 "라인 이름 풀어 보여 주기 -> 진행해": 허브 이름(wowpc1 · wowpc1-L2)을 사람 말로 — '와우패스 PC 1번 · 라인 2'.
 //   라인 글자는 그 PC 에 라인이 둘 이상 보일 때만 붙인다(라인 하나뿐인 PC 는 PC 이름만). 모르는 PC 는 허브 이름 그대로. 글자만 바꾼다 — 버튼·필터 값은 허브 이름 그대로.
-const PC_NAMES={wowpc1:"와우패스 PC 1번",master:"와우패스 PC 1번",pc2:"PC2"};
+const PC_NAMES={wowpc1:"와우패스 PC 1번",master:"와우패스 PC 1번",pc2:"PC2",leedm:"이대명 PC"};
 function pcParts(id){ const t=String(id??"").trim(); const m=/^([^]*?)-L([1-9])$/.exec(t); return m? {base:m[1],line:Number(m[2]),hasL:true} : {base:t,line:1,hasL:false}; }
 // 라인이 둘 이상 보이는 PC 들(허브 pcs 표 · 오늘 짝 · 받아 둔 주문 줄) — 셋의 크기가 바뀔 때만 다시 센다(검수: 주문 줄에만 -L2 가 있어도 같은 PC 가 두 가지 이름으로 보이지 않게)
 let _pcMultiKey="", _pcMultiSet=new Set();
