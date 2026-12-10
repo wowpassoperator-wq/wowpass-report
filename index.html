@@ -172,7 +172,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const enc=encodeURIComponent;
 // 담당자 이름 = 이 브라우저의 세션. 없으면 게이트로 먼저 받는다 (주인님 2026-09-06: 누가 적었는지 알아야 한다)
-let ME="", MYPC="", pcs={};                      // pcs: {pc_id: monitor} — PC↔담당자 짝 (허브 pcs 표)
+let ME="", MYPC="", pcs={}, suffixOps={};   // pcs: {pc_id: monitor} — PC↔담당자 짝 (허브 pcs 표)
+// suffixOps: {"영업일|PC|끝자리": 담당자 이름} — 카드 E(12/10) 허브 suffix_operators 표(표가 없거나 비면 표시는 기존 그대로)
 try{ ME=(localStorage.getItem("me")||"").trim(); MYPC=(localStorage.getItem("mypc")||"").trim(); }catch(e){}
 const me=()=>ME||"담당자";
 // ── 로그인 (Supabase Auth, 2026-10-05) — 사장님: "담당자는 자기 것만, 전체 보기는 지정된 사람만. 서버가 막는 진짜 로그인으로."
@@ -518,6 +519,13 @@ function pcLabel(id){ const t=String(id??"").trim(); if(!t||t==="?") return "?";
   const name=Object.prototype.hasOwnProperty.call(PC_NAMES,q.base)? PC_NAMES[q.base] : q.base;
   const nick=String(((pcs||{})[t]||{}).nick||"").trim();
   return `${name} · 라인 ${q.line}`+(nick? `(${nick})` : ""); }
+// ★ 카드 E(주인님 12/10 "모니터링 어드민에 표시되는 것만 · 변하는 거 없다, 기존이랑"): 1월부터 PC 하나에 담당자 2명 — 주문 끝자리로 담당자 이름을 붙인다.
+//   그날 '끝자리→담당자' 는 각 PC 총괄이 허브 suffix_operators 에 올린다(scripts/hub/suffix_operators.py). 보이는 글은 '라인 N · 이름' — 마우스를 올려도 PC 이름은 안 뜸(주인님 12/10 "PC 이름 빼" · 넷만 아는 규칙).
+//   표에 그 주문 끝자리가 없으면 지금과 똑같이 pcLabel(PC · 라인).
+function suffixName(pcId, orderId, day){ const id=String(orderId??"").trim(); const m=/([0-9])$/.exec(id); if(!m||!day) return "";
+  const base=pcParts(String(pcId??"").trim()).base; const k=day+"|"+base+"|"+m[1];
+  return Object.prototype.hasOwnProperty.call(suffixOps||{},k)? String(suffixOps[k]||"").trim() : ""; }
+function whoLabel(pcId, orderId, day){ const n=suffixName(pcId, orderId, day); return n? `라인 ${pcParts(String(pcId??"").trim()).line} · ${n}` : pcLabel(pcId); }
 function filtered(){const pc=$("#pcFilter").value;return rows.filter(r=>!pc||pcOf(r)===pc)}
 // 같은 어드민 주문이 여러 번 시도됐으면 최신 한 건만 (rows 는 시도시각 내림차순으로 정렬돼 있음)
 function latestPerOrder(list){ const seen=new Set(), out=[]; for(const r of list){ if(seen.has(r.order_id)) continue; seen.add(r.order_id); out.push(r);} return out }
@@ -571,6 +579,9 @@ function liveTab(){
   let html=`<div class="row" style="margin:0 0 10px"><b style="font-size:16px">${esc(day)} 실주문 ${rows.length}건</b> <input type="date" id="liveDay" value="${esc(day)}" max="${opDay()}" style="padding:4px 8px"> <button class="small" id="liveToday">오늘</button> <button class="small" id="liveAutoBtn" style="${LIVE_AUTO?"background:#2a5c3a":""}" title="와우패스 어드민처럼 3초마다 이 탭만 새로 읽습니다">${LIVE_AUTO?"⏸ 자동 갱신 중지":"▶ 자동 갱신(3초)"}</button> ${Object.entries(cnt).map(([k,v])=>`<span class="tag" style="border-color:${LIVE_COLOR[k]||"inherit"}">${esc(k)} ${v}</span>`).join(" ")} <span class="muted small">· ${LIVE_AUTO?"3초마다 자동 갱신 중":"60초마다 PC 가 올림"} · 시각은 초 단위</span></div>`;
   if(liveErr) html+=`<div class="card"><b>실주문 표를 못 읽음</b> <span class="small muted">${esc(liveErr)}</span><div class="small muted">허브에 live_orders 표가 없으면 Supabase SQL Editor 에서 scripts/hub/hub_schema_live.sql 을 실행해야 합니다.</div></div>`;
   if(!rows.length) return html+`<div class="empty">${esc(day)} 에 AI 가 진행한 실주문이 없습니다</div>`;
+  // 카드 E: 담당자별 건수·받은 금액 합계 — 그날 끝자리→담당자 표가 있을 때만(없으면 기존 그대로 아무것도 안 붙음)
+  { const by=new Map(); for(const r of rows){ if(r.state==="테스트"||r.state==="실패처리") continue; const n=suffixName(r.pc_id, r.order_id, day); if(!n) continue; const o=by.get(n)||{n:0,won:0}; o.n++; if(r.received_won!=null) o.won+=Number(r.received_won)||0; by.set(n,o); }
+    if(by.size) html+=`<div class="row small" style="margin:-4px 0 10px"><span class="muted" title="화면 표시용 — 테스트·실패처리 주문은 뺌 · 정산 값 아님">담당자별(표시용):</span> ${[...by.entries()].map(([n,o])=>`<span class="tag"><b>${esc(n)}</b> ${o.n}건${o.won?` · ${o.won.toLocaleString("ko-KR")}원`:""}</span>`).join(" ")}</div>`; }
   // ★ 2026-10-13 주인님: "실주문 탭에 와우패스 결제 금액도 표시" — 받은금액(와우패스 결제)과 배민 결제액(상품권). 허브에 칸이 없으면(SQL 미실행) 칸 자체를 숨긴다.
   const hasWon=rows.some(r=>r.received_won!=null||r.pay_won!=null);
   const won=v=>(v==null||v==="")?"—":Number(v).toLocaleString("ko-KR")+"원";
@@ -582,7 +593,7 @@ function liveTab(){
   for(const r of rows){
     // 수기 주문(manual)은 발송기가 결제액을 비워 보낸다(정산 장부에 적히기 전엔 실제 결제액을 모른다) → 비고 '선물함 OCR 필요'(2026-10-16 D2, 47807·47809)
     const st=r.state||""; const note=[r.manual?("담당자 직접 주문"+(r.pay_won==null&&(r.mapped_at||r.paid_at)?" · 선물함 OCR 필요":"")):"", r.stop_reason||"", r.photo_note||""].filter(Boolean).join(" · ");
-    html+=`<tr><td class="nw"><b>${esc(r.order_id)}</b></td><td class="nw small">${esc(pcLabel(r.pc_id))}</td><td>${esc(r.brand||"")}${r.store?` · <b>${esc(r.store)}</b>`:""}</td><td class="small">${esc(r.hotel||"")}</td><td class="small">${esc(r.menu||"")}</td>${wonCell(r)}<td class="nw small">${esc(r.baemin_no||"")}</td>
+    html+=`<tr><td class="nw"><b>${esc(r.order_id)}</b></td><td class="nw small">${esc(whoLabel(r.pc_id, r.order_id, day))}</td><td>${esc(r.brand||"")}${r.store?` · <b>${esc(r.store)}</b>`:""}</td><td class="small">${esc(r.hotel||"")}</td><td class="small">${esc(r.menu||"")}</td>${wonCell(r)}<td class="nw small">${esc(r.baemin_no||"")}</td>
       <td class="nw">${hms(r.started_at)||"—"}</td><td class="nw">${hms(r.paid_at)||"—"}${gap(r.started_at,r.paid_at)}</td><td class="nw">${hms(r.mapped_at)||"—"}${gap(r.paid_at,r.mapped_at)}</td><td class="nw">${hms(r.moved_at)||"—"}</td><td class="nw">${hms(r.done_at)||"—"}${gap(r.paid_at,r.done_at)}</td><td class="nw">${hms(r.photo_at)||"—"}${gap(r.done_at,r.photo_at)}</td>
       <td class="nw"><b style="color:${LIVE_COLOR[st]||"inherit"}">${esc(st)}</b>${note?`<div class="small muted" style="max-width:260px;white-space:normal">${esc(note)}</div>`:""}</td></tr>`;
   }
@@ -593,16 +604,19 @@ async function load(force){
   const my=++seq; if(ctrl) ctrl.abort(); ctrl=new AbortController(); const sig=ctrl.signal; const to=setTimeout(()=>ctrl.abort(), TIMEOUT_MS);
   try{
     // A) 최근 3일 전체  B) 사람 몫(파킹·매장취소·부분) — 날짜 무관 (todo 계약: 어제 파킹건도 보여야 한다)
-    const [a,b,q1,p1]=await Promise.all([
+    const [a,b,q1,p1,so1]=await Promise.all([
       get("order_reports?select="+COLS+"&created_at=gte."+enc(isoDaysAgo(LIVE_DAYS))+"&order=id.desc", sig),
       get("order_reports?select="+COLS+"&human_action=is.null&or=(state.eq.human_needed,state.eq.store_cancelled,state.eq.human_takeover,category.eq."+enc("음료단품없음(부분)")+")&order=id.desc", sig),
       get("questions?select=id,answer,applied&order=id.desc", sig),
-      get("pcs?select=*", sig).catch(()=>[])]);
+      get("pcs?select=*", sig).catch(()=>[]),
+      // 카드 E: 끝자리→담당자(최근 8일) — 표가 없거나(SQL 미실행) 못 읽으면 null(그대로 두고 표시는 기존 그대로) · 같이 받아 load 를 늦추지 않음
+      get("suffix_operators?select=day,pc,suffix,name&day=gte."+enc(localDay(new Date(Date.now()-8*86400*1000))), sig).catch(()=>null)]);
     // 실주문 단계 표(live_orders) — 표가 아직 없으면(hub_schema_live.sql 미실행) 조용히 빈 배열
     try{ liveOrders=await get("live_orders?select=*&started_at=gte."+enc(localDay(new Date(Date.now()-8*86400*1000))+"T00:00:00+09:00")+"&order=started_at.desc", sig); liveErr=null; }catch(e){ liveOrders=[]; liveErr=errText(e); }
     if(my!==seq) return;                                       // 더 최근 load 가 있으면 이 응답은 버림
     try{ announceLive(); }catch(e){}                           // 실주문 상태 변경 음성(주인님 10/08)
     pcs={}; for(const p of p1) if(p.pc_id) pcs[p.pc_id]=p;
+    if(Array.isArray(so1)){ const m={}; for(const x of so1) if(x&&x.day&&x.pc!=null&&x.suffix!=null&&x.name) m[String(x.day).slice(0,10)+"|"+x.pc+"|"+x.suffix]=String(x.name); suffixOps=m; }
     const seen=new Set(); live=a.concat(b).filter(r=>!seen.has(r.id)&&seen.add(r.id));
     const bIds=new Set(b.map(r=>r.id)); hist=hist.filter(r=>!(isHumanNeeded(r)&&!bIds.has(r.id)));   // B 가 이 집합의 정답
     if(force){ details.clear(); qsAt=0; }                     // 수동 새로고침·충돌 때 큰 글 캐시는 버린다(남이 고친 메모가 남아 덮어쓰는 사고 방지)
