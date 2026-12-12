@@ -321,7 +321,7 @@ function writeLine(p){
   if(p.admin_session_ok===false){ const m=minsSince(p.admin_session_at); shown=whyText(p)||"어드민 확인 실패";
     bits.push(`<span class="tag fail">${esc(shown)}</span>${m===null?"":` <span class="muted">마지막 확인 ${m}분 전</span>`}`); }
   else if(sessStale(p)){ const m=minsSince(p.admin_session_at);
-    bits.push(`<span class="tag fail">어드민 확인 끊김(보초 중단)</span>${m===null?"":` <span class="muted">마지막 확인 ${m}분 전</span>`}`); }
+    bits.push(`<span class="tag fail">어드민 상태 확인이 멈춤</span>${m===null?"":` <span class="muted">마지막 확인 ${m}분 전</span>`}`); }
   const pend=+p.write_pending||0, sec=oldestSec(p);
   if(pend>0) bits.push(`<span class="tag${(sec!==null&&sec>=WRITE_BLOCK_SEC)?" fail":""}">어드민 반영 대기 ${pend}건 (${esc(oldestLabel(sec))})</span>`);
   if(p.write_blocked_reason && whyText(p)!==shown) bits.push(`<span class="muted">막힌 이유: ${esc(whyText(p))}</span>`);
@@ -334,7 +334,7 @@ function writeLine(p){
 // 막힘 사유 한 줄 (전역 바·카드 공용) — 없는 값은 단정하지 않는다
 function stuckWhy(p){ const why=[], m=minsSince(p.admin_session_at), sec=oldestSec(p), pend=+p.write_pending||0;
   if(p.admin_session_ok===false) why.push((whyText(p)||"어드민 확인 실패")+(m===null?"":` (마지막 확인 ${m}분 전)`));
-  else if(sessStale(p)) why.push(`어드민 확인 끊김(보초 중단)${m===null?"":` — 마지막 확인 ${m}분 전`}`);
+  else if(sessStale(p)) why.push(`어드민 상태 확인이 멈춤${m===null?"":` — 마지막 확인 ${m}분 전`}`);
   else if(p.write_blocked_reason) why.push(whyText(p));
   else if(writeBlocked(p)) why.push("어드민 반영 막힘");
   if(pend>0) why.push(`반영 대기 ${pend}건 · ${oldestLabel(sec)}`);
@@ -348,7 +348,7 @@ function alertStuck(bad){
   if(!fresh.length) return;
   // 소리와 함께 나가는 한 줄도 상황에 맞게 — '반영 막힘' 이라고 울려놓고 화면엔 '보초 중단' 이면 담당자가 헷갈린다
   const what=fresh.some(writeBlocked)? "어드민 반영 막힘"
-           : fresh.some(p=>p.admin_session_ok===false)? "어드민 확인 실패" : "어드민 확인 끊김(보초 중단)";
+           : fresh.some(p=>p.admin_session_ok===false)? "어드민 확인 실패" : "어드민 상태 확인이 멈춤";
   const msg=`${what} — ${fresh.map(p=>pcLabel(p.pc_id)).join(", ")} · 지금 할 일 탭을 확인하세요`;
   beep(); toast("🔔 "+msg,true);
   try{ if("Notification" in window && Notification.permission==="granted") new Notification("배민 리포트 어드민",{body:msg}); }catch(e){} }
@@ -363,7 +363,7 @@ function paintWriteAlert(){
   // 제목은 **확인된 것만** 말한다 — 보초만 멈춘 것을 '반영이 막혔다' 고 쓰면 담당자가 없는 고장을 찾는다
   const head = bad.some(writeBlocked)? "어드민 반영이 막혔습니다 — 주문번호·상태가 기록되지 않는 중"
              : bad.some(p=>p.admin_session_ok===false)? "어드민 확인 실패 — 로그인·접속 문제"
-             : "어드민 상태를 확인하지 못하고 있습니다 (보초 중단)";
+             : "어드민 상태를 한동안 확인하지 못했습니다 (로그인 끊김은 아님)";
   const tail=[];
   if(bad.some(loginish)) tail.push("어드민에 다시 로그인하면 대기분이 자동으로 이어서 반영됩니다.");
   if(bad.some(aiHeld)) tail.push("막힌 동안 AI 는 새 주문을 시작하지 않습니다(매핑 없는 주문이 쌓이지 않게).");
@@ -436,7 +436,7 @@ function opsCards(f){
       // 보초가 멈췄을 땐 **마지막으로 본 상태**를 같이 적는다 — 그게 지금 아는 전부이고, 없는 척하면 담당자가 추측한다
       const why=out? (last||"어드민 확인 실패") : ("어드민 확인 끊김 — 보초가 멈췄습니다"+(last?` · 마지막으로 본 상태: ${last}`:""));
       const title=out? (loginish(p)? "어드민 로그인 끊김" : (/접속|VPN|unreachable/i.test(last)? "어드민 접속 불가" : "어드민 확인 실패"))
-                     : "어드민 확인 끊김 (보초 중단)";
+                     : "어드민 상태 확인이 멈춤";
       const act=out? (loginish(p)? "어드민 로그인 창에서 다시 로그인해 주세요. 로그인하면 밀린 주문번호가 자동으로 이어서 기록됩니다."
                                  : "어드민에 닿지 못하는 중입니다 — VPN(FortiClient) 연결을 확인하고, 그래도 안 되면 AI 에게 알려주세요.")
                    : "어드민이 살아있는지 지금 아무도 확인하지 않고 있습니다 — AI 에게 어드민 보초 재시작을 요청해 주세요.";
