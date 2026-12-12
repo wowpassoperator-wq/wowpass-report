@@ -376,6 +376,25 @@ function paintWriteAlert(){
              + (pcStale(p)? ` · <b>${esc(ago(p.updated_at))} 전 소식 — 이 PC 와 연결 끊김</b>` : "")+`</span>`; }).join("<br>")
     + (tail.length? `<br><span class="small">${esc(tail.join(" "))}</span>` : "");
   el.style.display="block"; }
+// ★ 12/12 주인님(#3067 '응, 해' · "다른 것 안 건드리고 화면 표시만"): 맨 위 '오늘 라인별 끝자리' 표 — 발송기가 pcs.day_windows 에 얹는 오늘 창 목록
+//   (config windows · 새로 적는 일 없음)을 내 PC 라인마다 한 줄로. 이름은 suffix_operators(끝자리→담당자). 칸이 없거나 오늘 창이 없으면 아무것도 안 그림(기존 그대로).
+function hm2(t){ return String(t||"").replace(/:00$/,"").replace(/^0(\d)/,"$1"); }
+function windowsBoard(){ try{ return _windowsBoard(); }catch(e){ return ""; } }   // Fable 12/12: 이상한 값이 와도 아래 '지금 하는 일' 은 그대로
+function _windowsBoard(){ const day=todayStr(), now=new Date(), nowHm=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
+  const hasW=dw=>Array.isArray(dw.wins)&&dw.wins.length, hasG=dw=>dw.gift&&typeof dw.gift.est==="number";
+  const ps=myPcs().filter(p=>p&&p.day_windows&&p.day_windows.day===day&&(hasW(p.day_windows)||hasG(p.day_windows)))
+    .sort((a,b)=>{ const x=pcParts(a.pc_id), y=pcParts(b.pc_id); return x.base===y.base? x.line-y.line : (x.base<y.base?-1:1); });
+  if(!ps.length) return "";
+  const rowsH=ps.map(p=>{ const q=pcParts(p.pc_id), dw=p.day_windows, off=pcStale(p)||!p.batch_alive||!/^all$/.test(String(dw.mode||""));
+    const names=new Set(); const cells=(dw.wins||[]).map(w=>{ const suf=(w.suf||[]); const cur=w.start<=nowHm&&nowHm<w.end, past=w.end<=nowHm;
+      suf.forEach(d=>{ const n=suffixOps[dw.day+"|"+q.base+"|"+d]; if(n) names.add(n); });
+      return `<span class="nw" style="display:inline-block;margin:1px 6px 1px 0;padding:1px 6px;border-radius:4px;${cur?"background:#26304a;color:#fff;font-weight:700":past?"opacity:.45":""}">${esc(hm2(w.start))}-${esc(hm2(w.end))} <b>${esc(suf.length?suf.join("·"):"전체")}</b></span>`; }).join("");
+    const who=[...names].join("·");
+    // 12/12 주인님 '라인별 잔액도' — 선물함 셈 잔액(발송기가 장부에서 셈 · 폰 안 씀). 문턱 이하면 빨갛게, 셈에 못 넣은 결제가 있으면 '+?'.
+    const g=hasG(dw)? dw.gift : null, low=g&&g.est<=(Number(g.thr)||100000);
+    const gTd=g? `<td class="nw" style="text-align:right;${low?"color:#ff6b6b;font-weight:700":""}" title="선물함 셈 잔액 — 기준 ${esc(String(g.base_at||"").slice(5,16).replace("T"," "))} 뒤 결제를 뺀 값">${esc(Number(g.est).toLocaleString("ko-KR"))}원${g.unknown?` <span class="tag need">+${esc(g.unknown)}건 셈 밖</span>`:""}${low?' <span class="tag need">충전 필요</span>':""}</td>` : `<td></td>`;
+    return `<tr style="${off?"opacity:.5":""}"><td class="nw"><b>라인 ${q.line}</b>${who?` · ${esc(who)}`:""}${off?' <span class="tag">받기 꺼짐</span>':""}</td>${gTd}<td>${cells||'<span class="muted">오늘 끝자리 없음</span>'}</td></tr>`; }).join("");
+  return `<div class="card" style="background:#12161f"><b class="small muted">오늘 라인별 잔액 · 끝자리 · ${esc(day.slice(5).replace("-","/"))}</b><table class="small" style="margin-top:4px">${rowsH}</table></div>`; }
 function liveStrip(){ const ps=myPcs(); if(!ps.length) return scoped()? `<div class="card small" style="background:#12161f">오늘 짝이 된 PC 가 없습니다 — 위의 <b>[오늘 코드]</b> 를 눌러 나온 6자리를 내 PC 의 Claude 에게 알려주세요. (실패 사유 입력·미답변 질문은 짝 없이도 그대로 할 수 있습니다)</div>` : "";
   const items=ps.map(p=>{ const stale=pcStale(p);                  // '연결 끊김' 눈금은 SESS_STALE_MS 하나로 통일(2026-09-23)
     let s; if(stale) s=`<span class="tag fail">연결 끊김</span> ${ago(p.updated_at)} 전 소식`;
@@ -739,7 +758,7 @@ function render(auto){
     if(liveIds.size || tLive.length || coveredByLive){ html+=section("🟢 실주문 (손님 주문 — 결제·배달까지)", tLive, "var(--ok)"); html+=section("🧪 연습 (결제 없음 — 학습용)", tPrac, "var(--muted,#9aa)"); }
     else html+=section("전체 (이 날은 실주문 표가 없어 나누지 못함)", t, "inherit");
   }
-  else if(tab==="live"){ html+=liveStrip()+liveTab(); }
+  else if(tab==="live"){ html+=windowsBoard()+liveStrip()+liveTab(); }   // 12/12 주인님: 라인별 잔액·끝자리 표는 실주문 탭 맨 위에만
   else if(tab==="daily"){
     // 일별 통계 (주인님 2026-09-08: "일자별 주문/실패/성공률/실패 유형") — 주문 단위로 센다(같은 주문 여러 시도 = 1)
     const days=dailyStats(f);
