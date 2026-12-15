@@ -70,7 +70,9 @@ input[type="date"]{color-scheme:dark;}   /* 달력 아이콘이 검게 나와 �
   <button data-tab="live">실주문 <span id="nLive" class="tag">0</span></button>
   <button data-tab="daily">일별 통계</button>
   <button data-tab="reasons">실패 사유 입력 <span id="nReasons" class="tag">0</span></button>
-  <button data-tab="questions">미답변 질문 <span id="nQ" class="tag">0</span></button>
+  <button data-tab="health">PC 현황 <span id="nHealth" class="tag">0</span></button>
+  <!-- 12/15 주인님 "미답변 질문 탭을 없애고 … 현황 대시보드" → 메뉴에서 숨김. 푸시 코칭 링크(#q=N)로 들어올 때만 보인다(아래 시작 코드). -->
+  <button data-tab="questions" id="qTabBtn" style="display:none">미답변 질문 <span id="nQ" class="tag">0</span></button>
   <button data-tab="learned">교정 반영 <span id="nLearned" class="tag need" title="오늘 담당자가 넣은 교정(사유·메모) 수">0</span></button>
 </nav>
 <main id="main"><div class="empty">허브에서 불러오는 중…</div></main>
@@ -137,6 +139,10 @@ const WHO = {"주소주문자오류":"주문자","주문자오류":"주문자"};
 //   · 선불권 = 잔액 부족은 '사유' 가 아니라 **충전 요청** — '지금 할 일' 의 충전 카드(opsCards)로 띄운다
 const NOT_LEARNABLE = new Set(["매장영업시간","앱진입","인프라(폰/adb)","결제버튼못찾음","금액가드","매장문맥","코드오류","매장 진입",   // 2026-10-05 매장 진입 실패 = 앱 탭 불응(담당자 몫 아님)
   "장바구니/주문서","담기 결과","선불권"]);
+// ★★ 2026-12-15 주인님: "우리 모니터링 어드민 실패 사유 입력은 메뉴 못 찾는 거랑 주소 이상한 것만 넣자. 왜냐면 다른 거는 어차피 해줄 수 있는 게 없잖아."
+//   → '실패 사유 입력' 탭(목록·배지)은 **이 분류만** 보인다(빼는 목록 NOT_LEARNABLE 대신 남기는 목록). hub_shipper.REASON_CATS 와 글자까지 같아야 한다.
+const REASON_CATS = new Set(["매장내 검색","메뉴 이름 확인","메뉴 오매칭","메뉴 다른상품","쉘메뉴","단품 미취급","지점 시간 상한",   // 메뉴 못 찾음
+  "주소"]);                                                                                     // 주소 이상
 // 부분 = 실전에서 치킨은 넣었고 음료만 담당자 몫. 연습 모드의 '(부분·연습)' 은 손님이 이미 받은 주문이라 담당자 일이 아니다
 //   (2026-09-09 주인님: 9/8 연습 주문 41800 이 '지금 할 일' 에 떠 있었다) → 정확히 '음료단품없음(부분)' 만.
 const PARTIAL = r => String(r.category||"")==="음료단품없음(부분)";
@@ -165,7 +171,7 @@ let loadedOnce=false, lastOkAt=null, lastErr=null, seq=0, ctrl=null, composing=f
 //   q= 가 없어 여기 안 걸리고, 아래 시작 코드가 그 해시만 지운다(충돌 없음).
 //   순수 파서: '#q=12' · '#q=12&x=y' · '#x=1&q=12' → 12, 그 밖('', '#access_token=…', '#q=abc', '#eq=12') → null
 function coachHash(h){ const m=/(?:^#?|[&?])q=(\d{1,12})(?:&|$)/.exec(String(h||"")); return m? Number(m[1]) : null; }
-let COACH_Q=coachHash(location.hash); if(COACH_Q){ tab="questions"; }
+let COACH_Q=coachHash(location.hash); if(COACH_Q){ tab="questions"; try{ document.getElementById("qTabBtn").style.display=""; }catch(e){} }   // 12/15 질문 탭은 코칭 링크로 올 때만 보임
 let coachScrolled=0;                                           // 카드로는 한 번만 스크롤(자동 새로고침 때 다시 튀지 않게)
 function coachClear(){ COACH_Q=null; try{ history.replaceState(null,"",location.pathname+location.search); }catch(e){} render(false); }
 const $=s=>document.querySelector(s);
@@ -379,6 +385,89 @@ function paintWriteAlert(){
 // ★ 12/12 주인님(#3067 '응, 해' · "다른 것 안 건드리고 화면 표시만"): 맨 위 '오늘 라인별 끝자리' 표 — 발송기가 pcs.day_windows 에 얹는 오늘 창 목록
 //   (config windows · 새로 적는 일 없음)을 내 PC 라인마다 한 줄로. 이름은 suffix_operators(끝자리→담당자). 칸이 없거나 오늘 창이 없으면 아무것도 안 그림(기존 그대로).
 function hm2(t){ return String(t||"").replace(/:00$/,"").replace(/^0(\d)/,"$1"); }
+// ★ 12/15 주인님: "미답변 질문 탭을 없애고 우리 주문할 때 상태들 체크하는 거 있잖아. 뭐 루프 들고 뭐 들고 뭐 들고 그런 거 체크하는 거
+//   돼 있는지를 체크하는 현황 대시보드를 넣는 게 좋지 않을까?" → '응, 만들어'. 발송기가 pcs.day_windows.health 에 1분마다 얹는 그 라인 건강 신호
+//   (실주문 루프·상태 루프·발송기 수 · 폰 A/B adb · 어드민 HTTP(VPN) · 어드민 로그인 · 코드 · 진행 중 · 이슈)를 PC·라인마다 한 줄로. 화면 표시만.
+const HEALTH_FRESH_MS = 24*3600000;            // 하루 넘게 소식 없는 행(옛 PC 이름 등)은 표에서 뺀다
+// 12/15 주인님 "총괄은 다 볼 수 있고 … 이대명 PC는 이대명 PC 것만" — 마스터(전체 보기)는 전부, 담당자는 오늘 짝 맺은 PC(그 PC 의 모든 라인)만.
+const healthMine = p => !scoped() || MYPCS.some(x=>pcParts(x).base===pcParts(p.pc_id).base);
+function healthRows(){ return Object.values(pcs).filter(p=>p&&p.pc_id&&p.updated_at&&(Date.now()-new Date(p.updated_at).getTime())<HEALTH_FRESH_MS&&healthMine(p))
+  .sort((a,b)=>{ const x=pcParts(a.pc_id), y=pcParts(b.pc_id); return x.base===y.base? x.line-y.line : (x.base<y.base?-1:1); }); }
+function healthOf(p){ const h=p&&p.day_windows&&p.day_windows.health; return (h&&typeof h==="object")? h : null; }
+function healthTopCode(ps){ const c={}; ps.forEach(p=>{ const h=healthOf(p); if(h&&h.code&&!pcStale(p)) c[h.code]=(c[h.code]||0)+1; });
+  return Object.entries(c).sort((a,b)=>b[1]-a[1]).map(x=>x[0])[0]||""; }
+// 실주문을 하지 않는 PC·라인(루프 0 · 폰 칸 없음 — 개발 PC 등)은 '실주문 안 함' 으로 회색 — 빨간불을 켜지 않는다
+const healthIdle = h => h && !h.live && !h.status && !(h.phones&&(h.phones.A!=null||h.phones.B!=null));
+function healthProblems(p, top){ const h=healthOf(p), out=[];
+  if(pcStale(p)) { out.push("소식 끊김"); return out; }
+  if(!h) return out;                                    // 새 코드 받기 전 — 문제로 세지 않음
+  if(healthIdle(h)) return out;
+  if(h.live!==1) out.push(h.live? `실주문 루프 ${h.live}개` : "실주문 루프 꺼짐");
+  if(h.status!==1) out.push(h.status? `상태 루프 ${h.status}개` : "상태 루프 꺼짐");
+  if(h.phones){ if(h.phones.A===false) out.push("폰 A 끊김"); if(h.phones.B===false) out.push("폰 B 끊김"); }
+  if(h.vpn===false) out.push("VPN·어드민 접속 안 됨");
+  else if(h.session===false) out.push("어드민 로그인 필요");
+  if(top&&h.code&&h.code!==top) out.push("옛 코드");
+  if(h.issue) out.push("이슈 대기");
+  if(h.pair&&h.pair.day===todayStr()&&!h.pair.name) out.push("모니터링 연결 안 됨");
+  return out; }
+const CONNECT_KO={vpn:"VPN(FortiClient 창)",admin:"어드민 로그인 창",slack:"슬랙 로그인 창"};
+async function connectReq(pcId, kind){
+  if(!confirm(`${pcLabel(pcId).replace(/ · 라인 \d+.*/,"")} 화면에 ${CONNECT_KO[kind]||kind} 을 띄웁니다.\n그 PC 앞(또는 원격)에서 로그인해 주세요. 보낼까요?`)) return;
+  try{ const upd=await patch("pcs","pc_id=eq."+enc(pcId),{connect_req:{kind, by:ME||"?", at:new Date().toISOString(), state:"요청"}});
+    if(!upd.length) throw new Error("이 PC 에 쓸 권한이 없습니다(오늘 짝이 아님)");
+    if(pcs[pcId]) pcs[pcId].connect_req=upd[0].connect_req; toast("요청했습니다 — 1분 안에 그 PC 화면에 창이 뜹니다"); render(false); }
+  catch(e){ const m=errText(e); toast(/connect_req/.test(m)? "허브에 연결하기 칸이 아직 없습니다 — 개발 방에 'hub_schema_connect_req_1215.sql 실행' 요청" : "연결하기 요청 실패: "+m, true); } }
+function healthBadgeCount(){ try{ const ps=healthRows(), top=healthTopCode(ps); return ps.filter(p=>healthProblems(p,top).length).length; }catch(e){ return 0; } }
+function healthTab(){ const ps=healthRows(), top=healthTopCode(ps);
+  if(!ps.length) return `<div class="empty">${scoped()&&!MYPCS.length? "오늘 짝 맺은 PC 가 없습니다 — 내 PC 가 리포트 어드민과 연결되면 여기 보입니다" : "허브에 최근 하루 안 소식을 보낸 PC 가 없습니다"}</div>`;
+  const ok=v=>v===true?'<span class="tag ok">켜짐</span>':v===false?'<span class="tag fail">끊김</span>':'<span class="muted">—</span>';
+  const n1=(v,idle)=>idle&&!v?'<span class="muted">0</span>':v===1?'<span class="tag ok">1</span>':`<span class="tag fail">${esc(String(v??"?"))}</span>`;
+  const rowsH=ps.map(p=>{ const q=pcParts(p.pc_id), h=healthOf(p), stale=pcStale(p), probs=healthProblems(p,top), idle=healthIdle(h);
+    const nick=String(p.nick||"").trim(), name=`<b>라인 ${q.line}</b>${nick?` <span class="small muted">(${esc(nick)})</span>`:""}`;
+    const news=stale? `<span class="tag fail">끊김</span> ${esc(ago(p.updated_at))}` : `<span class="small muted">${esc(ago(p.updated_at))}</span>`;
+    const mode=(p.day_windows&&p.day_windows.mode)||"";
+    const modeT=/^all$/.test(mode)?'<span class="tag ok">받는 중</span>':mode?`<span class="tag">${esc(mode==="off"?"꺼짐":mode)}</span>`:'<span class="muted">—</span>';
+    const doing=p.current_order? `<b>${esc(p.current_order)}</b> ${esc(p.current_brand||"")}` : (h&&h.busy? `<span class="small">${esc(h.busy)}</span>` : '<span class="muted">—</span>');
+    if(!h) return `<tr><td class="nw">${name}</td><td class="nw">${news}</td><td colspan="11" class="muted small">이 PC 가 새 코드를 받으면 보입니다(발송기 다시 켠 뒤 1분)</td></tr>`;
+    const st=probs.length? `<span class="tag fail">${esc(probs.join(" · "))}</span>` : (idle? '<span class="muted">실주문 안 함</span>' : '<span class="tag ok">정상</span>');
+    const admin=h.vpn===false? '<span class="tag fail">접속 안 됨</span>' : h.session===false? '<span class="tag need">로그인 필요</span>' : h.session===true? '<span class="tag ok">정상</span>' : '<span class="muted">—</span>';
+    return `<tr style="${idle&&!probs.length?"opacity:.6":""}"><td class="nw">${name}</td><td>${st}</td><td class="nw">${news}</td>`
+      +`<td>${n1(h.live,idle)}</td><td>${n1(h.status,idle)}</td><td>${n1(h.shipper,false)}</td>`
+      +`<td>${ok(h.phones&&h.phones.A)}</td><td>${ok(h.phones&&h.phones.B)}</td><td class="nw">${modeT}</td>`
+      +`<td class="nw">${!h.pair||h.pair.day!==todayStr()?'<span class="muted">—</span>':h.pair.name?`<span class="tag ok">${esc(h.pair.name)}</span>`:'<span class="tag fail">연결 안 됨</span>'}</td>`
+      +`<td class="nw small">${esc(h.code||"")}${top&&h.code&&h.code!==top?' <span class="tag need">옛</span>':""}</td><td>${doing}</td></tr>`; });
+  // 12/15 주인님 "각 PC별로 나눠야 되지 않을까?" — PC 마다 카드 하나(머리에 PC 이름·문제 수), 그 안에 라인 줄
+  const groups={}; ps.forEach((p,i)=>{ const base=pcParts(p.pc_id).base; (groups[base]=groups[base]||[]).push(i); });
+  const rowsArr=rowsH;
+  const head=`<tr><th>라인</th><th>상태</th><th>소식</th><th>실주문 루프</th><th>상태 루프</th><th>발송기</th><th>폰 A</th><th>폰 B</th><th>받기</th><th>모니터링 연결</th><th>코드</th><th>지금 하는 일</th></tr>`;
+  const cards=Object.keys(groups).map(base=>{ const idx=groups[base], mine=idx.map(i=>ps[i]);
+    const nb=mine.filter(p=>healthProblems(p,top).length).length;
+    // 12/15 주인님 "어드민 연결 상태, 슬랙 연결 상태, VPN 연결 상태도 같이" — PC 전체에 하나씩이라 카드 머리에 셋(소식 끊기지 않은 줄 기준)
+    const fresh=mine.filter(p=>!pcStale(p)&&healthOf(p)), hs=fresh.map(healthOf);
+    const l1=fresh.find(p=>pcParts(p.pc_id).line===1), sl=l1&&healthOf(l1)? healthOf(l1).slack : null;
+    const vpnV=hs.length? (hs.some(h=>h.vpn===true)? true : hs.some(h=>h.vpn===false)? false : null) : null;
+    const admV=vpnV===false? null : hs.some(h=>h.session===false)? false : hs.some(h=>h.session===true)? true : null;
+    const light=(lab,v,txt)=>`<span class="tag ${v===true?"ok":v===false?"fail":""}" style="margin-left:4px">${esc(lab)} ${esc(txt|| (v===true?"연결":v===false?"끊김":"—"))}</span>`;
+    const slV=sl==null? null : sl==="정상"||sl==="쉼"? true : false;
+    // 12/15 주인님 "연결하기 … 누르면은 연결하는 페이지로 페이지를 띄운다든가" — 빨간 불 옆 [연결하기] → 그 PC 화면에 창(발송기 connect_tick)
+    const cr=(l1&&l1.connect_req&&typeof l1.connect_req==="object")? l1.connect_req : null;
+    const btn=(kind)=>{ if(!l1) return "";
+      if(cr&&cr.kind===kind&&cr.state==="요청") return ` <span class="small muted">요청함 — 1분 안에 그 PC 에 창</span>`;
+      const done=cr&&cr.kind===kind&&cr.state&&cr.state!=="요청"? ` <span class="small muted">(${esc(cr.state)} ${esc(hhmmOf(cr.done_at)||"")})</span>` : "";
+      return ` <button class="small" style="padding:1px 8px" onclick="connectReq('${esc(l1.pc_id)}','${kind}')">연결하기</button>${done}`; };
+    const lights=light("VPN",vpnV)+(vpnV===false?btn("vpn"):"")
+      +light("어드민",admV,vpnV===false?"VPN 먼저":admV===false?"로그인 필요":"")+(vpnV!==false&&admV===false?btn("admin"):"")
+      +light("슬랙",slV,sl&&sl!=="정상"?sl:"")+(slV===false?btn("slack"):"");
+    const pcName=Object.prototype.hasOwnProperty.call(PC_NAMES,base)? PC_NAMES[base] : base;
+    return `<div class="card"><div class="row" style="margin-bottom:6px"><b style="font-size:16px">${esc(pcName)}</b> `
+      +(nb? `<span class="tag fail">문제 ${nb}줄</span>` : `<span class="tag ok">정상</span>`)+lights
+      +` <span class="muted small">라인 ${idx.length}개</span></div>`
+      +`<div style="overflow-x:auto"><table class="small">${head}${idx.map(i=>rowsArr[i]).join("")}</table></div></div>`; }).join("");
+  const bad=ps.filter(p=>healthProblems(p,top).length).length;
+  return `<div class="row" style="margin:0 0 8px"><b style="font-size:16px">PC 현황</b> <span class="muted small">${scoped()? "내 PC 만(오늘 짝)" : "전체 PC"} · PC·라인마다 1분마다 갱신 · 문제 ${bad}줄 · 지금 코드 ${esc(top||"?")}</span></div>`
+    + cards
+    +`<div class="muted small" style="margin-top:6px">루프는 라인마다 1개가 정상 · 폰은 그 라인 폰 A(주문)·B(상태) 의 USB 연결 · VPN = 그 PC 에서 어드민 첫 화면이 열리는지 · 어드민 = 어드민 로그인 세션 · 슬랙 = CX 감시(쉼 = 실주문 창 밖이라 쉬는 중) · 모니터링 연결 = 오늘 이 라인과 짝 맺은 리포트 어드민 담당자(코드 없이 자동 · 10분마다 확인) · 문제가 있으면 그 PC 운영 방에 알려 주세요.</div>`; }
 function windowsBoard(){ try{ return _windowsBoard(); }catch(e){ return ""; } }   // Fable 12/12: 이상한 값이 와도 아래 '지금 하는 일' 은 그대로
 function _windowsBoard(){ const day=todayStr(), now=new Date(), nowHm=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
   const hasW=dw=>Array.isArray(dw.wins)&&dw.wins.length, hasG=dw=>dw.gift&&typeof dw.gift.est==="number";
@@ -651,7 +740,7 @@ async function load(force){
   render(!force);
 }
 // 사유 백로그 개수만 (본문 0바이트) — 90일 데이터를 안 받은 상태의 배지용
-async function refreshBacklogCount(){ try{ const n=await count("order_reports?select=id&result=eq."+enc("실패")+"&human_reason_cat=is.null&human_action=is.null&created_at=gte."+enc(isoDaysAgo(WINDOW_DAYS))+"&category=not.in.("+[...NOT_LEARNABLE].map(x=>enc('"'+x+'"')).join(",")+")"); nReasonsSrv=n; if(hist.length===0) $("#nReasons").textContent=n; }catch(e){} }
+async function refreshBacklogCount(){ try{ const n=await count("order_reports?select=id&result=eq."+enc("실패")+"&human_reason_cat=is.null&human_action=is.null&created_at=gte."+enc(isoDaysAgo(WINDOW_DAYS))+"&category=in.("+[...REASON_CATS].map(x=>enc('"'+x+'"')).join(",")+")"); nReasonsSrv=n; if(hist.length===0) $("#nReasons").textContent=n; }catch(e){} }
 // 90일 목록(컬럼만) — 백로그·교정 반영·일별 통계·지난 날짜 현황을 열 때만. 10분 캐시. 저장은 머지로 반영되므로 재조회 없음.
 async function ensureHist(){ if(histBusy || Date.now()-histAt<HIST_TTL) return; histBusy=true; const my=dataSeq;
   try{ const r=await get("order_reports?select="+COLS+"&created_at=gte."+enc(isoDaysAgo(WINDOW_DAYS))+"&order=id.desc", sig(TIMEOUT_MS*3)); if(my!==dataSeq) return; hist=r; histAt=Date.now(); rebuildRows(); render(true); }
@@ -677,8 +766,8 @@ function counts(){
   const latest=latestPerOrder(f);
   // 지금 할 일 = AI 가 손 뗀 것만 (파킹·매장취소·부분). AI 재시도 중(ai_failed)은 이중주문 위험이라 안 띄움. 날짜 무관(어제 파킹건도)
   const todo=latest.filter(r=>minePc(pcOf(r))&&!acted.has(r.order_id)&&!solved.has(r.order_id)&&(r.state==="human_needed"||r.state==="store_cancelled"||r.state==="human_takeover"||PARTIAL(r)));
-  // 사유 입력 = 학습이 되는 실패 중 사유 없는 것 (백로그 — 틈날 때)
-  const reasons=latest.filter(r=>r.result==="실패"&&!labeled.has(r.order_id)&&!acted.has(r.order_id)&&!solved.has(r.order_id)&&!NOT_LEARNABLE.has(r.category||""));
+  // 사유 입력 = 메뉴 못 찾음·주소 이상 실패 중 사유 없는 것 (백로그 — 틈날 때 · 12/15 주인님 남기는 목록 REASON_CATS)
+  const reasons=latest.filter(r=>r.result==="실패"&&!labeled.has(r.order_id)&&!acted.has(r.order_id)&&!solved.has(r.order_id)&&REASON_CATS.has(r.category||""));
   // ★ 우선순위 (주인님 2026-10-11: "빠르게 입력돼야 되는 우선순위") — 같은 호텔·같은 브랜드+메뉴로 **반복된 실패일수록 위로**
   //   (한 번 답하면 여러 건이 한꺼번에 풀린다), 실주문은 최상단, 최근 7일은 가산. 점수는 카드에 '반복 N회'·'실주문' 배지로 보인다.
   try{ const hk=r=>(r.hotel||r.addr_given||"").replace(/\s+/g,"").slice(0,14);
@@ -695,6 +784,7 @@ function counts(){
   }catch(e){}
   // 주인님 2026-10-07: 교정 반영 탭에 그날 교정 들어간 숫자를 실시간(60초 갱신)으로, 빨간 배경 배지
   try{ const t0=todayStr(); $("#nLearned").textContent=latestPerOrder(f.filter(r=>(r.human_reason_cat||r.human_action)&&r.human_at&&localDay(new Date(r.human_at))===t0)).filter(r=>noteKind(r)!=="none").length; }catch(e){}
+  try{ const nh=healthBadgeCount(); const e=$("#nHealth"); if(e){ e.textContent=nh; e.className="tag"+(nh?" fail":""); } }catch(e){}
   $("#nTodo").textContent=todo.length; try{ $("#nLive").textContent=liveOrders.filter(r=>minePc(r.pc_id)&&liveDayOf(r)===opDay()&&!["사진전송","사진없음","테스트","실패처리"].includes(r.state)).length; }catch(e){} $("#nReasons").textContent=(hist.length? reasons.length : (nReasonsSrv??"…")); $("#nQ").textContent=qsLite.filter(q=>!q.answer).length;
   if(loadedOnce) notifyNew(todo);
   return {f,today,todo,reasons,latest};
@@ -782,6 +872,7 @@ function render(auto){
     html += `<div class="card muted small">답한 질문은 여기서 사라집니다 — 고치려면 <b>[입력 현황]</b> 탭에서 날짜를 고르세요.</div>`;
   }
   else if(tab==="people"){ html+=peopleTab(f); }
+  else if(tab==="health"){ html+=healthTab(); }
   else if(tab==="learned"){ const labeledAll=latestPerOrder(f.filter(r=>r.human_reason_cat||r.human_action)).map(full);
     // 주인님 2026-10-07: 날짜별로(전체 보기 포함) 교정 반영 내용을 보면서 누가 넣었는지 정도만 — 날짜 선택 + 그날 입력자 요약
     const dayOfIn=r=>r.human_at&&!isNaN(new Date(r.human_at))?localDay(new Date(r.human_at)):"";
