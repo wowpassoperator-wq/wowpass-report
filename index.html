@@ -433,7 +433,7 @@ function healthTab(){ const ps=healthRows(), top=healthTopCode(ps);
     const st=probs.length? `<span class="tag fail">${esc(probs.join(" · "))}</span>` : (idle? '<span class="muted">실주문 안 함</span>' : '<span class="tag ok">정상</span>');
     const admin=h.vpn===false? '<span class="tag fail">접속 안 됨</span>' : h.session===false? '<span class="tag need">로그인 필요</span>' : h.session===true? '<span class="tag ok">정상</span>' : '<span class="muted">—</span>';
     return `<tr style="${idle&&!probs.length?"opacity:.6":""}"><td class="nw">${name}</td><td>${st}</td><td class="nw">${news}</td>`
-      +`<td>${n1(h.live,idle)}</td><td>${n1(h.status,idle)}</td><td>${n1(h.shipper,false)}</td>`
+      +`<td>${n1(h.live,idle)}</td><td>${n1(h.status,idle)}</td><td>${n1(Math.max(1,+h.shipper||0),false)}</td>`
       +`<td>${ok(h.phones&&h.phones.A)}</td><td>${ok(h.phones&&h.phones.B)}</td><td class="nw">${modeT}</td>`
       +`<td class="nw">${!h.pair||h.pair.day!==todayStr()?'<span class="muted">—</span>':h.pair.name?`<span class="tag ok">${esc(h.pair.name)}</span>`:'<span class="tag fail">연결 안 됨</span>'}</td>`
       +`<td class="nw small">${esc(h.code||"")}${top&&h.code&&h.code!==top?' <span class="tag need">옛</span>':""}</td><td>${doing}</td></tr>`; });
