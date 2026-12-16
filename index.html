@@ -861,15 +861,13 @@ function render(auto){
   }
   else if(tab==="live"){ html+=windowsBoard()+liveStrip()+liveTab(); }   // 12/12 주인님: 라인별 잔액·끝자리 표는 실주문 탭 맨 위에만
   else if(tab==="daily"){
-    // 일별 통계 (주인님 2026-09-08: "일자별 주문/실패/성공률/실패 유형") — 주문 단위로 센다(같은 주문 여러 시도 = 1)
-    const days=dailyStats(f);
-    // 기간 합계는 주문을 **한 번만** 센다 (여러 날에 걸쳐 재시도한 주문을 날마다 더하면 부풀려짐). 완주 = 기간 중 한 번이라도 완주.
-    const T=orderStats(f);
-    html+=liveStrip()+`<div class="row" style="margin:0 0 10px"><b style="font-size:16px">일별 통계</b> <span class="muted small">최근 ${WINDOW_DAYS}일 · ${days.length}일치 · 날짜를 누르면 그날 현황으로</span></div>
-    <div class="kpi"><div><b>${T.orders}</b>주문 수 <span class="muted small">(기간, 중복 없이)</span></div><div><b style="color:var(--ok)">${T.done}</b>완주(주문)</div>${T.part?`<div><b style="color:#9fd0ff">${T.part}</b>부분</div>`:""}<div><b style="color:var(--bad)">${T.fail}</b>아직 실패</div><div><b>${T.orders?Math.round(100*T.done/T.orders):0}%</b>완주율(주문 기준)</div><div><b>${T.tries}</b>시도</div><div><b>${T.human}</b>담당자 입력</div></div>
-    <div class="card"><b>실패 유형 (기간 전체 — 아직 완주 못 한 주문의 마지막 시도 기준)</b><div class="row">${[...T.cats.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="tag fail">${esc(k)} ${v}</span>`).join("")||'<span class="muted">없음</span>'}</div></div>
-    <div class="card" style="overflow-x:auto"><table class="wide"><tr><th>날짜</th><th>주문 수</th><th>시도</th><th>완주</th><th>부분</th><th>실패</th><th>완주율</th><th>실패 유형 (건)</th><th>담당자 입력</th><th>담당자 (PC)</th></tr>
-    ${days.map(d=>`<tr><td class="nw"><a href="#" onclick="viewDay='${esc(d.day)}';tab='today';render(false);return false" style="color:var(--fg)"><b>${esc(d.day)}</b> <span class="muted">(${d.wd})</span></a></td><td><b>${d.orders}</b></td><td class="muted">${d.tries}</td><td style="color:var(--ok)"><b>${d.done}</b></td><td style="color:#9fd0ff">${d.part||""}</td><td style="color:var(--bad)"><b>${d.fail}</b></td><td class="nw"><b>${d.orders?Math.round(100*d.done/d.orders):0}%</b></td><td class="small">${[...d.cats.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>`<span class="tag fail">${esc(k)} ${v}</span>`).join(" ")}${d.cats.size>5?` <span class="muted">외 ${d.cats.size-5}종</span>`:""}</td><td class="nw">${d.human||""}</td><td class="small nw">${[...d.pcs.entries()].map(([p,n])=>`${esc((pcs[p]||{}).monitor||"—")} <span class="muted">(${esc(p)} ${n})</span>`).join("<br>")}</td></tr>`).join("")}</table></div>`;
+    // ★ 12/16 주인님 "일별 통계를 실주문 일별 통계랑 연습 일별 통계 2개로 나눠줘" — 오늘 현황 탭과 같은 기준: 실주문 표(live_orders)에 있는 주문번호 = 실주문
+    if(liveIdsAll===null){ ensureLiveIds(); html+=liveStrip()+`<div class="card muted small">실주문·연습을 가르는 중…</div>`; }
+    else{
+      const fLive=f.filter(r=>liveIdsAll.has(String(r.order_id))), fPrac=f.filter(r=>!liveIdsAll.has(String(r.order_id)));
+      html+=liveStrip()+`<div class="row" style="margin:0 0 6px"><button class="small" id="dailyLiveBtn" ${dailyKind==="live"?'style="border-color:var(--ok);color:var(--ok)"':""}>🟢 실주문 일별 통계 (${new Set(fLive.map(r=>r.order_id)).size}건)</button> <button class="small" id="dailyPracBtn" ${dailyKind==="prac"?'style="border-color:var(--acc);color:var(--acc)"':""}>🧪 연습 일별 통계 (${new Set(fPrac.map(r=>r.order_id)).size}건)</button> <span class="muted small">실주문 = 실주문 표에 있는 주문번호(손님 주문 · 결제까지) · 나머지는 연습(결제 없음)</span></div>`;
+      html+=dailyBlock(dailyKind==="live"?fLive:fPrac, dailyKind==="live"?"🟢 실주문 일별 통계":"🧪 연습 일별 통계");
+    }
   }
   else if(tab==="reasons"){ const list=reasons.slice(0,200); ensureDetails(list.map(r=>r.id));
     html += todayBar("reason", f);
@@ -914,9 +912,26 @@ function render(auto){
   const lrn=$("#learnedDay"); if(lrn){ lrn.onchange=()=>{ learnedDay=lrn.value; render(false); }; }
   const ld=$("#liveDay"); if(ld){ ld.onchange=()=>{ liveDay=ld.value===opDay()?"":ld.value; render(false); }; $("#liveToday").onclick=()=>{ liveDay=""; render(false); }; }
   const ab=$("#liveAutoBtn"); if(ab) ab.onclick=()=>setLiveAuto(!LIVE_AUTO);
+  const dlb=$("#dailyLiveBtn"); if(dlb){ dlb.onclick=()=>{ dailyKind="live"; render(false); }; $("#dailyPracBtn").onclick=()=>{ dailyKind="prac"; render(false); }; }
   const vd=$("#viewDay"); if(vd){ vd.onchange=()=>{ viewDay=vd.value===todayStr()?"":vd.value; render(false); }; $("#viewToday").onclick=()=>{ viewDay=""; render(false); }; }
 }
 // 일별 집계 — 주문 단위. 한 주문의 그날 시도 중 하나라도 완주면 완주, 완주 없이 부분만 있으면 부분, 둘 다 없으면 실패(유형은 마지막 시도의 분류)
+function dailyBlock(f, title){ let html="";
+    const days=dailyStats(f);
+    // 기간 합계는 주문을 **한 번만** 센다 (여러 날에 걸쳐 재시도한 주문을 날마다 더하면 부풀려짐). 완주 = 기간 중 한 번이라도 완주.
+    const T=orderStats(f);
+    html+=`<div class="row" style="margin:0 0 10px"><b style="font-size:16px">${title}</b> <span class="muted small">최근 ${WINDOW_DAYS}일 · ${days.length}일치 · 날짜를 누르면 그날 현황으로</span></div>
+    <div class="kpi"><div><b>${T.orders}</b>주문 수 <span class="muted small">(기간, 중복 없이)</span></div><div><b style="color:var(--ok)">${T.done}</b>완주(주문)</div>${T.part?`<div><b style="color:#9fd0ff">${T.part}</b>부분</div>`:""}<div><b style="color:var(--bad)">${T.fail}</b>아직 실패</div><div><b>${T.orders?Math.round(100*T.done/T.orders):0}%</b>완주율(주문 기준)</div><div><b>${T.tries}</b>시도</div><div><b>${T.human}</b>담당자 입력</div></div>
+    <div class="card"><b>실패 유형 (기간 전체 — 아직 완주 못 한 주문의 마지막 시도 기준)</b><div class="row">${[...T.cats.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="tag fail">${esc(k)} ${v}</span>`).join("")||'<span class="muted">없음</span>'}</div></div>
+    <div class="card" style="overflow-x:auto"><table class="wide"><tr><th>날짜</th><th>주문 수</th><th>시도</th><th>완주</th><th>부분</th><th>실패</th><th>완주율</th><th>실패 유형 (건)</th><th>담당자 입력</th><th>담당자 (PC)</th></tr>
+    ${days.map(d=>`<tr><td class="nw"><a href="#" onclick="viewDay='${esc(d.day)}';tab='today';render(false);return false" style="color:var(--fg)"><b>${esc(d.day)}</b> <span class="muted">(${d.wd})</span></a></td><td><b>${d.orders}</b></td><td class="muted">${d.tries}</td><td style="color:var(--ok)"><b>${d.done}</b></td><td style="color:#9fd0ff">${d.part||""}</td><td style="color:var(--bad)"><b>${d.fail}</b></td><td class="nw"><b>${d.orders?Math.round(100*d.done/d.orders):0}%</b></td><td class="small">${[...d.cats.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>`<span class="tag fail">${esc(k)} ${v}</span>`).join(" ")}${d.cats.size>5?` <span class="muted">외 ${d.cats.size-5}종</span>`:""}</td><td class="nw">${d.human||""}</td><td class="small nw">${[...d.pcs.entries()].map(([p,n])=>`${esc((pcs[p]||{}).monitor||"—")} <span class="muted">(${esc(p)} ${n})</span>`).join("<br>")}</td></tr>`).join("")}</table></div>`;
+  
+  return html; }
+let liveIdsAll=null, liveIdsAt=0, liveIdsBusy=false, dailyKind="live";
+// 실주문 주문번호(90일 · 번호만) — 일별 통계를 열 때만 · 10분 캐시
+async function ensureLiveIds(){ if(liveIdsBusy || (liveIdsAll!==null && Date.now()-liveIdsAt<HIST_TTL)) return; liveIdsBusy=true;
+  try{ const r=await get("live_orders?select=order_id&started_at=gte."+enc(isoDaysAgo(WINDOW_DAYS)), sig(TIMEOUT_MS*2)); liveIdsAll=new Set(r.map(x=>String(x.order_id))); liveIdsAt=Date.now(); render(true); }
+  catch(e){ toast("실주문 목록 불러오기 실패: "+errText(e),true); liveIdsAll=new Set(); render(true); } finally{ liveIdsBusy=false; } }
 function orderStats(rs){
   const orders=new Map();                                     // order_id → rows (시도시각 내림차순 유지)
   for(const r of rs){ if(!orders.has(r.order_id)) orders.set(r.order_id,[]); orders.get(r.order_id).push(r); }
