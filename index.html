@@ -429,6 +429,31 @@ async function connectReq(pcId, kind){
     if(!upd.length) throw new Error("이 PC 에 쓸 권한이 없습니다(오늘 짝이 아님)");
     if(pcs[pcId]) pcs[pcId].connect_req=upd[0].connect_req; toast("요청했습니다 — 1분 안에 그 PC 화면에 창이 뜹니다"); render(false); }
   catch(e){ const m=errText(e); toast(/connect_req/.test(m)? "허브에 연결하기 칸이 아직 없습니다 — 개발 방에 'hub_schema_connect_req_1215.sql 실행' 요청" : "연결하기 요청 실패: "+m, true); } }
+// ★ 12/26 주인님 "모니터링 어드민에 VPN, 와우패스 어드민 예상 세션 종료 시간도 좀 넣어줘 PC 현황 탭이랑 실주문 탭 둘다" —
+//   둘 다 붙은(실제 로그인한) 시각 + 8시간에 끊긴다. 발송기가 health.sess 로 싣는다(scripts/hub/session_times.py · PC 공용).
+function sessOfHs(hs){ for(const h of hs){ if(h&&h.sess&&typeof h.sess==="object") return h.sess; } return null; }
+function sessChip(lab, endIso, src, alive){
+  if(alive===false) return "";
+  if(!endIso) return `<span class="tag" style="margin-left:4px" title="이 PC 가 새 코드를 받은 뒤 다음 연결·로그인부터 보입니다(아는 시각은 운영 방이 session_times.py 로 넣을 수 있음)">${esc(lab)} 끝 모름</span>`;
+  const d=new Date(endIso); if(isNaN(d)) return "";
+  const left=Math.round((d.getTime()-Date.now())/60000), early=src==="first_seen";
+  const cls=left<0? "fail" : left<=30? "fail" : left<=90? "need" : "ok";
+  const lt=left<0? "지남" : (left>=60? `${Math.floor(left/60)}시간 ${left%60}분 남음` : `${left}분 남음`);
+  const tip=early? "이 기록을 시작하기 전부터 붙어 있었음 — 처음 본 시각 + 8시간이라 실제 끝은 이보다 이를 수 있음" : src==="manual"? "운영 방이 손으로 넣은 시각 + 8시간" : src==="login"? "실제 로그인 시각 + 8시간" : "붙은 시각 + 8시간";
+  return `<span class="tag ${cls}" style="margin-left:4px" title="${esc(tip)}">${esc(lab)} 끝 ${early?"늦어도 ":""}${esc(hhmm(d))} (${esc(lt)})</span>`; }
+function sessChips(hs, vpnV, admV){ const s=sessOfHs(hs); if(!s) return "";
+  return sessChip("VPN", s.vpn_end, s.vpn_src, vpnV) + sessChip("어드민", s.adm_end, s.adm_src, vpnV===false? false : admV); }
+function liveSessLine(){ try{
+  const ps=healthRows(); if(!ps.length) return "";
+  const groups={}; ps.forEach(p=>{ if(pcStale(p)||!healthOf(p)) return; const b=pcParts(p.pc_id).base; (groups[b]=groups[b]||[]).push(healthOf(p)); });
+  const parts=Object.keys(groups).map(b=>{ const hs=groups[b];
+    const vpnV=hs.some(h=>h.vpn===true)? true : hs.some(h=>h.vpn===false)? false : null;
+    const admV=vpnV===false? null : hs.some(h=>h.session===false)? false : hs.some(h=>h.session===true)? true : null;
+    const chips=sessChips(hs, vpnV, admV) || (vpnV===false? '<span class="tag fail" style="margin-left:4px">VPN 끊김</span>' : "");
+    const name=Object.prototype.hasOwnProperty.call(PC_NAMES,b)? PC_NAMES[b] : b;
+    return chips? `<span class="nw" style="margin-right:12px"><b class="small">${esc(name)}</b>${chips}</span>` : ""; }).filter(Boolean);
+  return parts.length? `<div class="row small" style="margin:-4px 0 10px">${parts.join("")} <span class="muted small">· 세션 예상 종료(붙은·로그인 시각 + 8시간)</span></div>` : "";
+  }catch(e){ return ""; } }
 function healthBadgeCount(){ try{ const ps=healthRows(), top=healthTopCode(ps); return ps.filter(p=>healthProblems(p,top).length).length; }catch(e){ return 0; } }
 function healthTab(){ const ps=healthRows(), top=healthTopCode(ps);
   if(!ps.length) return `<div class="empty">${scoped()&&!MYPCS.length? "오늘 짝 맺은 PC 가 없습니다 — 내 PC 가 리포트 어드민과 연결되면 여기 보입니다" : "허브에 최근 하루 안 소식을 보낸 PC 가 없습니다"}</div>`;
@@ -469,7 +494,8 @@ function healthTab(){ const ps=healthRows(), top=healthTopCode(ps);
       return ` <button class="small" style="padding:1px 8px" onclick="connectReq('${esc(l1.pc_id)}','${kind}')">연결하기</button>${done}`; };
     const lights=light("VPN",vpnV)+(vpnV===false?btn("vpn"):"")
       +light("어드민",admV,vpnV===false?"VPN 먼저":admV===false?"로그인 필요":"")+(vpnV!==false&&admV===false?btn("admin"):"")
-      +light("슬랙",slV,sl&&sl!=="정상"?sl:"")+(slV===false?btn("slack"):"");
+      +light("슬랙",slV,sl&&sl!=="정상"?sl:"")+(slV===false?btn("slack"):"")
+      +sessChips(hs, vpnV, admV);
     const pcName=Object.prototype.hasOwnProperty.call(PC_NAMES,base)? PC_NAMES[base] : base;
     return `<div class="card"><div class="row" style="margin-bottom:6px"><b style="font-size:16px">${esc(pcName)}</b> `
       +(nb? `<span class="tag fail">문제 ${nb}줄</span>` : `<span class="tag ok">정상</span>`)+lights
@@ -478,7 +504,7 @@ function healthTab(){ const ps=healthRows(), top=healthTopCode(ps);
   const bad=ps.filter(p=>healthProblems(p,top).length).length;
   return `<div class="row" style="margin:0 0 8px"><b style="font-size:16px">PC 현황</b> <span class="muted small">${scoped()? "내 PC 만(오늘 짝)" : "전체 PC"} · PC·라인마다 1분마다 갱신 · 문제 ${bad}줄 · 지금 코드 ${esc(top||"?")}</span></div>`
     + cards
-    +`<div class="muted small" style="margin-top:6px">루프는 라인마다 1개가 정상 · 폰은 그 라인 폰 A(주문)·B(상태) 의 USB 연결 · VPN = 그 PC 에서 어드민 첫 화면이 열리는지 · 어드민 = 어드민 로그인 세션 · 슬랙 = CX 감시(쉼 = 실주문 창 밖이라 쉬는 중) · 모니터링 연결 = 오늘 이 라인과 짝 맺은 리포트 어드민 담당자(코드 없이 자동 · 10분마다 확인) · 문제가 있으면 그 PC 운영 방에 알려 주세요.</div>`; }
+    +`<div class="muted small" style="margin-top:6px">루프는 라인마다 1개가 정상 · 폰은 그 라인 폰 A(주문)·B(상태) 의 USB 연결 · VPN = 그 PC 에서 어드민 첫 화면이 열리는지 · 어드민 = 어드민 로그인 세션 · '끝' = 예상 세션 종료(VPN 붙은 시각·어드민 실제 로그인 시각 + 8시간 · 30분 안이면 빨강) · 슬랙 = CX 감시(쉼 = 실주문 창 밖이라 쉬는 중) · 모니터링 연결 = 오늘 이 라인과 짝 맺은 리포트 어드민 담당자(코드 없이 자동 · 10분마다 확인) · 문제가 있으면 그 PC 운영 방에 알려 주세요.</div>`; }
 function windowsBoard(){ try{ return _windowsBoard(); }catch(e){ return ""; } }   // Fable 12/12: 이상한 값이 와도 아래 '지금 하는 일' 은 그대로
 function _windowsBoard(){ const day=todayStr(), now=new Date(), nowHm=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
   const hasW=dw=>Array.isArray(dw.wins)&&dw.wins.length, hasG=dw=>dw.gift&&typeof dw.gift.est==="number";
@@ -696,6 +722,7 @@ function liveTab(){
   const step=(t,label)=>t?`<div class="nw"><span class="muted small">${label}</span> <b>${hms(t)}</b></div>`:`<div class="nw muted small">${label} —</div>`;
   const gap=(a,b)=>{ if(!a||!b) return ""; const s=Math.round((new Date(b)-new Date(a))/1000); return s>=0?` <span class="muted small">(+${s>=60?Math.floor(s/60)+"분 ":""}${s%60}초)</span>`:""; };
   let html=`<div class="row" style="margin:0 0 10px"><b style="font-size:16px">${esc(day)} 실주문 ${rows.length}건</b> <input type="date" id="liveDay" value="${esc(day)}" max="${opDay()}" style="padding:4px 8px"> <button class="small" id="liveToday">오늘</button> <button class="small" id="liveAutoBtn" style="${LIVE_AUTO?"background:#2a5c3a":""}" title="와우패스 어드민처럼 3초마다 이 탭만 새로 읽습니다">${LIVE_AUTO?"⏸ 자동 갱신 중지":"▶ 자동 갱신(3초)"}</button> ${Object.entries(cnt).map(([k,v])=>`<span class="tag" style="border-color:${LIVE_COLOR[k]||"inherit"}">${esc(k)} ${v}</span>`).join(" ")} <span class="muted small">· ${LIVE_AUTO?"3초마다 자동 갱신 중":"60초마다 PC 가 올림"} · 시각은 초 단위</span></div>`;
+  html+=liveSessLine();
   if(liveErr) html+=`<div class="card"><b>실주문 표를 못 읽음</b> <span class="small muted">${esc(liveErr)}</span><div class="small muted">허브에 live_orders 표가 없으면 Supabase SQL Editor 에서 scripts/hub/hub_schema_live.sql 을 실행해야 합니다.</div></div>`;
   if(!rows.length) return html+`<div class="empty">${esc(day)} 에 AI 가 진행한 실주문이 없습니다</div>`;
   // 카드 E: 담당자별 건수·받은 금액 합계 — 그날 끝자리→담당자 표가 있을 때만(없으면 기존 그대로 아무것도 안 붙음)
