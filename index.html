@@ -495,6 +495,8 @@ function healthTab(){ const ps=healthRows(), top=healthTopCode(ps);
     const lights=light("VPN",vpnV)+(vpnV===false?btn("vpn"):"")
       +light("어드민",admV,vpnV===false?"VPN 먼저":admV===false?"로그인 필요":"")+(vpnV!==false&&admV===false?btn("admin"):"")
       +light("슬랙",slV,sl&&sl!=="정상"?sl:"")+(slV===false?btn("slack"):"")
+      // 12/28 총괄 #6142 1-②: '조용함' 과 '안 보고 있음' 이 똑같이 보였다 — CX 감시가 보는 중인지·마지막 본 시각을 늘
+      +(l1&&healthOf(l1)&&healthOf(l1).cxw? `<span class="tag ${/^⚠/.test(healthOf(l1).cxw)?"fail":/보는 중/.test(healthOf(l1).cxw)?"ok":""}" style="margin-left:4px">${esc(healthOf(l1).cxw)}</span>` : "")
       +sessChips(hs, vpnV, admV);
     const pcName=Object.prototype.hasOwnProperty.call(PC_NAMES,base)? PC_NAMES[base] : base;
     return `<div class="card"><div class="row" style="margin-bottom:6px"><b style="font-size:16px">${esc(pcName)}</b> `
